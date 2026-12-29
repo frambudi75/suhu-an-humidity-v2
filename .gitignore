@@ -1,2 +1,4 @@
 vendor/
 firmware/esp32_dht_mqtt/secrets.h
+firmware/esp32_dht_mqtt/build/
+
