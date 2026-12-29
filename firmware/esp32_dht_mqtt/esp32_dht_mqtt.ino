@@ -63,6 +63,7 @@ const unsigned long OTA_CHECK_MS = 21600000; // Cek update tiap 6 jam
 const unsigned long OTA_RETRY_MS = 60000;    // Retry 1 menit jika HTTP gagal
 unsigned long otaInterval = OTA_CHECK_MS;
 
+// [WiFi] Koneksi & auto-reconnect non-blocking
 void ensureWiFi() {
   if (WiFi.status() == WL_CONNECTED)
     return;
@@ -78,6 +79,7 @@ void ensureWiFi() {
   }
 }
 
+// [MQTT] Koneksi broker & registrasi LWT gateway
 void ensureMQTT() {
   if (WiFi.status() != WL_CONNECTED || mqtt.connected())
     return;
@@ -98,8 +100,10 @@ void ensureMQTT() {
   }
 }
 
+// [NTP] Validasi waktu epoch agar tidak mengirim timestamp 1970
 bool isTimeValid() { return time(nullptr) > 1700000000; }
 
+// [Telemetry] Baca sensor DHT, validasi rentang, & publish ke MQTT
 void publishSensor(DHT &sensor, const String &topic, float tOffset,
                    float hOffset, unsigned long &seq, const char *label) {
   float humidity = sensor.readHumidity();
@@ -148,6 +152,7 @@ void publishSensor(DHT &sensor, const String &topic, float tOffset,
   }
 }
 
+// [OTA] Perbandingan versi SemVer (major.minor.patch)
 bool isNewerVersion(const String &latest, const String &current) {
   int lMaj = 0, lMin = 0, lPat = 0;
   int cMaj = 0, cMin = 0, cPat = 0;
@@ -160,6 +165,7 @@ bool isNewerVersion(const String &latest, const String &current) {
   return lPat > cPat;
 }
 
+// [OTA] Cek versi terbaru di GitHub & unduh firmware.bin jika ada update
 bool checkOTA() {
   Serial.println("[OTA] Memulai pemeriksaan...");
 
@@ -221,6 +227,7 @@ bool checkOTA() {
   return true;
 }
 
+// [Lifecycle] Inisialisasi serial, sensor, WiFi, NTP, & MQTT
 void setup() {
   Serial.begin(115200);
   Serial.printf("\n===== ESP32 BOOT (Firmware v%s) =====\n", FIRMWARE_VERSION);
@@ -236,6 +243,7 @@ void setup() {
   lastOtaCheck = millis() - OTA_CHECK_MS; // Langsung cek OTA saat boot
 }
 
+// [Lifecycle] Loop utama: WiFi, OTA check, MQTT, & kirim telemetri tiap 5 detik
 void loop() {
   ensureWiFi();
 
