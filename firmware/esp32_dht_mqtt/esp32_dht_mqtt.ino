@@ -255,7 +255,7 @@ void loop() {
     lastSend = now;
     publishSensor(dht1, topicTelemetry1, TEMP_OFFSET_1, HUM_OFFSET_1, sequence1,
                   "Sensor 1 (GPIO4)");
-    // publishSensor(dht2, topicTelemetry2, TEMP_OFFSET_2, HUM_OFFSET_2,
-    // sequence2, "Sensor 2 (GPIO5)");
+    publishSensor(dht2, topicTelemetry2, TEMP_OFFSET_2, HUM_OFFSET_2, sequence2,
+                  "Sensor 2 (GPIO5)");
   }
 }
