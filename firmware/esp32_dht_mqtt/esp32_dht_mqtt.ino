@@ -8,9 +8,16 @@
 
 #include "secrets.h"
 #include <DHT.h>
+#include <HTTPClient.h>
+#include <HTTPUpdate.h>
 #include <PubSubClient.h>
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 #include <time.h>
+
+const char *FIRMWARE_VERSION = "1.0.0";
+const char *OTA_VERSION_URL  = "https://raw.githubusercontent.com/frambudi75/suhu-an-humidity-v2/main/firmware/version.txt";
+const char *OTA_BIN_URL      = "https://github.com/frambudi75/suhu-an-humidity-v2/releases/latest/download/firmware.bin";
 
 const char *GATEWAY_ID = "esp32-gateway-01";
 const char *DEVICE_ID_1 = "esp32-thing-01";
@@ -43,12 +50,14 @@ String topicTelemetry2 = String("devices/") + DEVICE_ID_2 + "/telemetry";
 unsigned long lastSend = 0;
 unsigned long lastWifiAttempt = 0;
 unsigned long lastMqttAttempt = 0;
+unsigned long lastOtaCheck = 0;
 unsigned long sequence1 = 0;
 unsigned long sequence2 = 0;
 
 const unsigned long SEND_INTERVAL_MS = 5000;
 const unsigned long WIFI_RETRY_MS = 10000;
 const unsigned long MQTT_RETRY_MS = 5000;
+const unsigned long OTA_CHECK_MS = 21600000; // Cek update tiap 6 jam
 
 void ensureWiFi() {
   if (WiFi.status() == WL_CONNECTED)
@@ -132,6 +141,36 @@ void publishSensor(DHT &sensor, const String &topic, float tOffset,
   }
 }
 
+void checkOTA() {
+  if (WiFi.status() != WL_CONNECTED) return;
+
+  Serial.println("[OTA] Mengecek versi firmware terbaru...");
+  WiFiClientSecure client;
+  client.setInsecure();
+
+  HTTPClient http;
+  if (!http.begin(client, OTA_VERSION_URL)) return;
+
+  int code = http.GET();
+  if (code == HTTP_CODE_OK) {
+    String latestVersion = http.getString();
+    latestVersion.trim();
+    if (latestVersion.length() > 0 && latestVersion != FIRMWARE_VERSION) {
+      Serial.printf("[OTA] Versi baru ditemukan: %s (sekarang: %s). Mengunduh...\n",
+                    latestVersion.c_str(), FIRMWARE_VERSION);
+      httpUpdate.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+      t_httpUpdate_return ret = httpUpdate.update(client, OTA_BIN_URL);
+      if (ret == HTTP_UPDATE_FAILED) {
+        Serial.printf("[OTA] Gagal (%d): %s\n",
+                      httpUpdate.getLastError(), httpUpdate.getLastErrorString().c_str());
+      }
+    } else {
+      Serial.println("[OTA] Firmware sudah versi terbaru.");
+    }
+  }
+  http.end();
+}
+
 void setup() {
   Serial.begin(115200);
   dht1.begin();
@@ -154,6 +193,11 @@ void loop() {
     return;
 
   unsigned long now = millis();
+  if (now - lastOtaCheck >= OTA_CHECK_MS) {
+    lastOtaCheck = now;
+    checkOTA();
+  }
+
   if (now - lastSend >= SEND_INTERVAL_MS) {
     lastSend = now;
     publishSensor(dht1, topicTelemetry1, TEMP_OFFSET_1, HUM_OFFSET_1, sequence1,
