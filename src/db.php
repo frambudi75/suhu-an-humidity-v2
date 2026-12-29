@@ -205,3 +205,83 @@ function queryInfluxLatestAll(array $config): array
 
     return $latestByDevice;
 }
+
+function queryInfluxCompareAll(array $config, string $range = '-1h'): array
+{
+    $url = sprintf(
+        '%s/api/v2/query?org=%s',
+        $config['influx']['url'],
+        urlencode($config['influx']['org'])
+    );
+
+    $every = '30s';
+    if ($range === '-1h') {
+        $every = '1m';
+    } elseif ($range === '-6h') {
+        $every = '3m';
+    } elseif ($range === '-24h') {
+        $every = '10m';
+    }
+
+    $flux = sprintf(
+        'from(bucket: "%s")
+          |> range(start: %s)
+          |> filter(fn: (r) => r._measurement == "sensor_data")
+          |> aggregateWindow(every: %s, fn: mean, createEmpty: false)
+          |> pivot(rowKey:["_time", "device_id"], columnKey: ["_field"], valueColumn: "_value")
+          |> sort(columns: ["_time"], desc: false)',
+        $config['influx']['bucket'],
+        $range,
+        $every
+    );
+
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_POST           => true,
+        CURLOPT_POSTFIELDS     => $flux,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => 5,
+        CURLOPT_HTTPHEADER     => [
+            'Authorization: Token ' . $config['influx']['token'],
+            'Content-Type: application/vnd.flux',
+            'Accept: application/csv',
+        ],
+    ]);
+
+    $response = curl_exec($ch);
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    if ($httpCode < 200 || $httpCode >= 300 || !$response) {
+        return [];
+    }
+
+    $lines = explode("\n", trim($response));
+    $headers = null;
+    $series = [];
+
+    foreach ($lines as $line) {
+        $line = trim($line);
+        if ($line === '' || str_starts_with($line, '#')) {
+            continue;
+        }
+        $cols = str_getcsv($line);
+        if ($headers === null) {
+            $headers = $cols;
+            continue;
+        }
+        if (count($cols) !== count($headers)) {
+            continue;
+        }
+        $row = array_combine($headers, $cols);
+        if (isset($row['device_id'], $row['_time'], $row['temperature'], $row['humidity'])) {
+            $series[$row['device_id']][] = [
+                'time'        => $row['_time'],
+                'temperature' => round((float) $row['temperature'], 2),
+                'humidity'    => round((float) $row['humidity'], 2),
+            ];
+        }
+    }
+
+    return $series;
+}
