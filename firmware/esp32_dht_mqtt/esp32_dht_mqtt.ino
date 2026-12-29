@@ -15,7 +15,7 @@
 #include <WiFiClientSecure.h>
 #include <time.h>
 
-const char *FIRMWARE_VERSION = "1.1.0";
+const char *FIRMWARE_VERSION = "1.1.1";
 const char *OTA_VERSION_URL = "https://raw.githubusercontent.com/frambudi75/"
                               "suhu-an-humidity-v2/main/firmware/version.txt";
 const char *OTA_BIN_URL = "https://github.com/frambudi75/suhu-an-humidity-v2/"
@@ -172,6 +172,7 @@ void checkOTA() {
   client.setInsecure();
 
   HTTPClient http;
+  http.setTimeout(10000);
   if (!http.begin(client, OTA_VERSION_URL)) {
     Serial.println("[OTA] Gagal memulai HTTP connection.");
     return;
