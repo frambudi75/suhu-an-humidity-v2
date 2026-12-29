@@ -1,0 +1,2 @@
+vendor/
+firmware/esp32_dht_mqtt/secrets.h

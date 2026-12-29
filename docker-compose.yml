@@ -1,0 +1,97 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    container_name: suhu_web
+    ports:
+      - "8080:80"
+    volumes:
+      - .:/var/www/html
+    restart: unless-stopped
+    environment:
+      - DB_HOST=mysql
+      - DB_NAME=suhu_db
+      - DB_USER=suhu_user
+      - DB_PASS=suhu_pass
+      - INFLUX_URL=http://influxdb:8086
+      - INFLUX_TOKEN=suhu-dev-token-123456
+      - INFLUX_ORG=suhu_org
+      - INFLUX_BUCKET=sensor_data
+    depends_on:
+      - mysql
+      - influxdb
+
+  worker:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    container_name: suhu_worker
+    command: php /var/www/html/worker/mqtt_worker.php
+    volumes:
+      - .:/var/www/html
+    restart: unless-stopped
+    environment:
+      - DB_HOST=mysql
+      - DB_NAME=suhu_db
+      - DB_USER=suhu_user
+      - DB_PASS=suhu_pass
+      - MQTT_HOST=mosquitto
+      - MQTT_PORT=1883
+      - INFLUX_URL=http://influxdb:8086
+      - INFLUX_TOKEN=suhu-dev-token-123456
+      - INFLUX_ORG=suhu_org
+      - INFLUX_BUCKET=sensor_data
+    depends_on:
+      - mosquitto
+      - mysql
+      - influxdb
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: suhu_mosquitto
+    ports:
+      - "1883:1883"
+      - "9001:9001"
+    volumes:
+      - ./docker/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf
+      - mosquitto_data:/mosquitto/data
+      - mosquitto_log:/mosquitto/log
+    restart: unless-stopped
+
+  mysql:
+    image: mysql:8.0
+    container_name: suhu_mysql
+    ports:
+      - "3306:3306"
+    environment:
+      - MYSQL_ROOT_PASSWORD=root_pass
+      - MYSQL_DATABASE=suhu_db
+      - MYSQL_USER=suhu_user
+      - MYSQL_PASSWORD=suhu_pass
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./docker/mysql/init.sql:/docker-entrypoint-initdb.d/init.sql
+    restart: unless-stopped
+
+  influxdb:
+    image: influxdb:2
+    container_name: suhu_influxdb
+    ports:
+      - "8086:8086"
+    environment:
+      - DOCKER_INFLUXDB_INIT_MODE=setup
+      - DOCKER_INFLUXDB_INIT_USERNAME=admin
+      - DOCKER_INFLUXDB_INIT_PASSWORD=admin_pass_123
+      - DOCKER_INFLUXDB_INIT_ORG=suhu_org
+      - DOCKER_INFLUXDB_INIT_BUCKET=sensor_data
+      - DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=suhu-dev-token-123456
+    volumes:
+      - influxdb_data:/var/lib/influxdb2
+    restart: unless-stopped
+
+volumes:
+  mosquitto_data:
+  mosquitto_log:
+  mysql_data:
+  influxdb_data:

@@ -1,0 +1,8 @@
+{
+    "name": "suhu-project/iot-dashboard",
+    "description": "Realtime ESP32 Temperature & Humidity Monitoring",
+    "require": {
+        "php": ">=8.2",
+        "php-mqtt/client": "^2.1"
+    }
+}

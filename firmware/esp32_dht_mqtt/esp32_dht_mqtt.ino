@@ -1,0 +1,164 @@
+/*
+ * SparkFun ESP32 Thing + Dual DHT -> MQTT Realtime Telemetry
+ * Libraries required (install via Arduino Library Manager):
+ * - PubSubClient by Nick O'Leary
+ * - DHT sensor library by Adafruit
+ * - Adafruit Unified Sensor
+ */
+
+#include "secrets.h"
+#include <DHT.h>
+#include <PubSubClient.h>
+#include <WiFi.h>
+#include <time.h>
+
+const char *GATEWAY_ID = "esp32-gateway-01";
+const char *DEVICE_ID_1 = "esp32-thing-01";
+const char *DEVICE_ID_2 = "esp32-thing-02";
+
+// --- Sensor 1 Configuration ---
+#define DHTPIN_1 4      // Pin GPIO4 pada SparkFun ESP32 Thing
+#define DHTTYPE_1 DHT21 // DHT21 (AM2301)
+
+// --- Sensor 2 Configuration ---
+#define DHTPIN_2 5      // Pin GPIO5 pada SparkFun ESP32 Thing
+#define DHTTYPE_2 DHT22 // Ganti ke DHT11 atau DHT21 sesuai stok sensor kedua
+
+// Offset kalibrasi terpisah per sensor
+const float TEMP_OFFSET_1 = 0.0;
+const float HUM_OFFSET_1 = 0.0;
+const float TEMP_OFFSET_2 = 0.0;
+const float HUM_OFFSET_2 = 0.0;
+
+DHT dht1(DHTPIN_1, DHTTYPE_1);
+DHT dht2(DHTPIN_2, DHTTYPE_2);
+WiFiClient espClient;
+PubSubClient mqtt(espClient);
+
+// MQTT Topics
+String topicGatewayStatus = String("gateways/") + GATEWAY_ID + "/status";
+String topicTelemetry1 = String("devices/") + DEVICE_ID_1 + "/telemetry";
+String topicTelemetry2 = String("devices/") + DEVICE_ID_2 + "/telemetry";
+
+unsigned long lastSend = 0;
+unsigned long lastWifiAttempt = 0;
+unsigned long lastMqttAttempt = 0;
+unsigned long sequence1 = 0;
+unsigned long sequence2 = 0;
+
+const unsigned long SEND_INTERVAL_MS = 5000;
+const unsigned long WIFI_RETRY_MS = 10000;
+const unsigned long MQTT_RETRY_MS = 5000;
+
+void ensureWiFi() {
+  if (WiFi.status() == WL_CONNECTED)
+    return;
+
+  unsigned long now = millis();
+  if (now - lastWifiAttempt >= WIFI_RETRY_MS || lastWifiAttempt == 0) {
+    lastWifiAttempt = now;
+    Serial.print("Menghubungkan ke WiFi ");
+    Serial.println(WIFI_SSID);
+    WiFi.mode(WIFI_STA);
+    WiFi.setAutoReconnect(true);
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  }
+}
+
+void ensureMQTT() {
+  if (WiFi.status() != WL_CONNECTED || mqtt.connected())
+    return;
+
+  unsigned long now = millis();
+  if (now - lastMqttAttempt < MQTT_RETRY_MS && lastMqttAttempt != 0)
+    return;
+  lastMqttAttempt = now;
+
+  Serial.print("Menghubungkan ke MQTT Broker...");
+  if (mqtt.connect(GATEWAY_ID, nullptr, nullptr, topicGatewayStatus.c_str(), 1,
+                   true, "offline")) {
+    Serial.println(" terhubung!");
+    mqtt.publish(topicGatewayStatus.c_str(), "online", true);
+  } else {
+    Serial.print(" gagal, rc=");
+    Serial.println(mqtt.state());
+  }
+}
+
+bool isTimeValid() { return time(nullptr) > 1700000000; }
+
+void publishSensor(DHT &sensor, const String &topic, float tOffset,
+                   float hOffset, unsigned long &seq, const char *label) {
+  float humidity = sensor.readHumidity();
+  float temperature = sensor.readTemperature();
+
+  if (isnan(humidity) || isnan(temperature)) {
+    Serial.print(label);
+    Serial.println(": tidak terbaca / belum terpasang");
+    return;
+  }
+
+  if (temperature < -40.0 || temperature > 80.0 || humidity < 0.0 || humidity > 100.0) {
+    Serial.print(label);
+    Serial.println(": pembacaan mentah di luar rentang valid");
+    return;
+  }
+
+  temperature += tOffset;
+  humidity += hOffset;
+
+  if (temperature < -40.0 || temperature > 80.0 || humidity < 0.0 || humidity > 100.0) {
+    Serial.print(label);
+    Serial.println(": hasil kalibrasi di luar rentang valid");
+    return;
+  }
+
+  long nowEpoch = isTimeValid() ? (long)time(nullptr) : 0;
+  seq++;
+
+  char payload[180];
+  snprintf(payload, sizeof(payload),
+           "{\"gateway_id\":\"%s\",\"temperature\":%.2f,\"humidity\":%.2f,\"timestamp\":%ld,"
+           "\"sequence\":%lu}",
+           GATEWAY_ID, temperature, humidity, nowEpoch, seq);
+
+  if (mqtt.publish(topic.c_str(), payload)) {
+    Serial.print(label);
+    Serial.print(" terkirim: ");
+    Serial.println(payload);
+  } else {
+    Serial.print(label);
+    Serial.println(" gagal publish MQTT");
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+  dht1.begin();
+  // dht2.begin();
+  ensureWiFi();
+  configTime(7 * 3600, 0, "pool.ntp.org",
+             "time.nist.gov"); // Sinkronisasi NTP (WIB)
+  mqtt.setServer(MQTT_SERVER, MQTT_PORT);
+  mqtt.setBufferSize(256);
+  mqtt.setKeepAlive(30);
+  mqtt.setSocketTimeout(5);
+}
+
+void loop() {
+  ensureWiFi();
+  ensureMQTT();
+  mqtt.loop();
+
+  if (!mqtt.connected())
+    return;
+
+  unsigned long now = millis();
+  if (now - lastSend >= SEND_INTERVAL_MS) {
+    lastSend = now;
+    publishSensor(dht1, topicTelemetry1, TEMP_OFFSET_1, HUM_OFFSET_1, sequence1,
+                  "Sensor 1 (GPIO4)");
+    // publishSensor(dht2, topicTelemetry2, TEMP_OFFSET_2, HUM_OFFSET_2,
+    // sequence2, "Sensor 2 (GPIO5)");
+  }
+}
