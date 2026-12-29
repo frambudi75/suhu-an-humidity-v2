@@ -15,7 +15,7 @@
 #include <WiFiClientSecure.h>
 #include <time.h>
 
-const char *FIRMWARE_VERSION = "1.1.1";
+const char *FIRMWARE_VERSION = "1.1.2";
 const char *OTA_VERSION_URL = "https://raw.githubusercontent.com/frambudi75/"
                               "suhu-an-humidity-v2/main/firmware/version.txt";
 const char *OTA_BIN_URL = "https://github.com/frambudi75/suhu-an-humidity-v2/"
@@ -60,6 +60,8 @@ const unsigned long SEND_INTERVAL_MS = 5000;
 const unsigned long WIFI_RETRY_MS = 10000;
 const unsigned long MQTT_RETRY_MS = 5000;
 const unsigned long OTA_CHECK_MS = 21600000; // Cek update tiap 6 jam
+const unsigned long OTA_RETRY_MS = 60000;    // Retry 1 menit jika HTTP gagal
+unsigned long otaInterval = OTA_CHECK_MS;
 
 void ensureWiFi() {
   if (WiFi.status() == WL_CONNECTED)
@@ -158,12 +160,12 @@ bool isNewerVersion(const String &latest, const String &current) {
   return lPat > cPat;
 }
 
-void checkOTA() {
+bool checkOTA() {
   Serial.println("[OTA] Memulai pemeriksaan...");
 
   if (WiFi.status() != WL_CONNECTED) {
     Serial.println("[OTA] WiFi belum terhubung.");
-    return;
+    return false;
   }
 
   Serial.printf("[OTA] WiFi IP: %s\n", WiFi.localIP().toString().c_str());
@@ -175,7 +177,7 @@ void checkOTA() {
   http.setTimeout(10000);
   if (!http.begin(client, OTA_VERSION_URL)) {
     Serial.println("[OTA] Gagal memulai HTTP connection.");
-    return;
+    return false;
   }
 
   int code = http.GET();
@@ -185,7 +187,7 @@ void checkOTA() {
     Serial.printf("[OTA] Gagal mengambil version.txt: %s\n",
                   http.errorToString(code).c_str());
     http.end();
-    return;
+    return false;
   }
 
   String latestVersion = http.getString();
@@ -197,7 +199,7 @@ void checkOTA() {
 
   if (latestVersion.length() == 0) {
     Serial.println("[OTA] Versi server kosong.");
-    return;
+    return false;
   }
 
   if (isNewerVersion(latestVersion, FIRMWARE_VERSION)) {
@@ -209,19 +211,21 @@ void checkOTA() {
       Serial.printf("[OTA] Download/install gagal (%d): %s\n",
                     httpUpdate.getLastError(),
                     httpUpdate.getLastErrorString().c_str());
+      return false;
     } else if (ret == HTTP_UPDATE_NO_UPDATES) {
       Serial.println("[OTA] Tidak ada update.");
     }
   } else {
     Serial.println("[OTA] Firmware sudah terbaru.");
   }
+  return true;
 }
 
 void setup() {
   Serial.begin(115200);
   Serial.printf("\n===== ESP32 BOOT (Firmware v%s) =====\n", FIRMWARE_VERSION);
   dht1.begin();
-  // dht2.begin();
+  dht2.begin();
   ensureWiFi();
   configTime(7 * 3600, 0, "pool.ntp.org",
              "time.nist.gov"); // Sinkronisasi NTP (WIB)
@@ -236,9 +240,9 @@ void loop() {
   ensureWiFi();
 
   unsigned long now = millis();
-  if (WiFi.status() == WL_CONNECTED && now - lastOtaCheck >= OTA_CHECK_MS) {
+  if (WiFi.status() == WL_CONNECTED && now - lastOtaCheck >= otaInterval) {
     lastOtaCheck = now;
-    checkOTA();
+    otaInterval = checkOTA() ? OTA_CHECK_MS : OTA_RETRY_MS;
   }
 
   ensureMQTT();
