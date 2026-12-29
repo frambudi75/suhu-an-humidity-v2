@@ -159,41 +159,66 @@ bool isNewerVersion(const String &latest, const String &current) {
 }
 
 void checkOTA() {
-  if (WiFi.status() != WL_CONNECTED)
-    return;
+  Serial.println("[OTA] Memulai pemeriksaan...");
 
-  Serial.println("[OTA] Mengecek versi firmware terbaru...");
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println("[OTA] WiFi belum terhubung.");
+    return;
+  }
+
+  Serial.printf("[OTA] WiFi IP: %s\n", WiFi.localIP().toString().c_str());
+
   WiFiClientSecure client;
   client.setInsecure();
 
   HTTPClient http;
-  if (!http.begin(client, OTA_VERSION_URL))
+  if (!http.begin(client, OTA_VERSION_URL)) {
+    Serial.println("[OTA] Gagal memulai HTTP connection.");
     return;
+  }
 
   int code = http.GET();
-  if (code == HTTP_CODE_OK) {
-    String latestVersion = http.getString();
-    latestVersion.trim();
-    if (latestVersion.length() > 0 &&
-        isNewerVersion(latestVersion, FIRMWARE_VERSION)) {
-      Serial.printf(
-          "[OTA] Versi baru ditemukan: %s (sekarang: %s). Mengunduh...\n",
-          latestVersion.c_str(), FIRMWARE_VERSION);
-      httpUpdate.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
-      t_httpUpdate_return ret = httpUpdate.update(client, OTA_BIN_URL);
-      if (ret == HTTP_UPDATE_FAILED) {
-        Serial.printf("[OTA] Gagal (%d): %s\n", httpUpdate.getLastError(),
-                      httpUpdate.getLastErrorString().c_str());
-      }
-    } else {
-      Serial.println("[OTA] Firmware sudah versi terbaru.");
-    }
+  Serial.printf("[OTA] HTTP status: %d\n", code);
+
+  if (code != HTTP_CODE_OK) {
+    Serial.printf("[OTA] Gagal mengambil version.txt: %s\n",
+                  http.errorToString(code).c_str());
+    http.end();
+    return;
   }
+
+  String latestVersion = http.getString();
+  latestVersion.trim();
   http.end();
+
+  Serial.printf("[OTA] Versi server: %s\n", latestVersion.c_str());
+  Serial.printf("[OTA] Versi perangkat: %s\n", FIRMWARE_VERSION);
+
+  if (latestVersion.length() == 0) {
+    Serial.println("[OTA] Versi server kosong.");
+    return;
+  }
+
+  if (isNewerVersion(latestVersion, FIRMWARE_VERSION)) {
+    Serial.println("[OTA] Versi baru ditemukan. Memulai download...");
+    httpUpdate.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+    t_httpUpdate_return ret = httpUpdate.update(client, OTA_BIN_URL);
+
+    if (ret == HTTP_UPDATE_FAILED) {
+      Serial.printf("[OTA] Download/install gagal (%d): %s\n",
+                    httpUpdate.getLastError(),
+                    httpUpdate.getLastErrorString().c_str());
+    } else if (ret == HTTP_UPDATE_NO_UPDATES) {
+      Serial.println("[OTA] Tidak ada update.");
+    }
+  } else {
+    Serial.println("[OTA] Firmware sudah terbaru.");
+  }
 }
 
 void setup() {
   Serial.begin(115200);
+  Serial.printf("\n===== ESP32 BOOT (Firmware v%s) =====\n", FIRMWARE_VERSION);
   dht1.begin();
   // dht2.begin();
   ensureWiFi();
@@ -210,7 +235,7 @@ void loop() {
   ensureWiFi();
 
   unsigned long now = millis();
-  if (now - lastOtaCheck >= OTA_CHECK_MS) {
+  if (WiFi.status() == WL_CONNECTED && now - lastOtaCheck >= OTA_CHECK_MS) {
     lastOtaCheck = now;
     checkOTA();
   }
