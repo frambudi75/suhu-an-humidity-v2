@@ -15,9 +15,11 @@
 #include <WiFiClientSecure.h>
 #include <time.h>
 
-const char *FIRMWARE_VERSION = "1.0.0";
-const char *OTA_VERSION_URL  = "https://raw.githubusercontent.com/frambudi75/suhu-an-humidity-v2/main/firmware/version.txt";
-const char *OTA_BIN_URL      = "https://github.com/frambudi75/suhu-an-humidity-v2/releases/latest/download/firmware.bin";
+const char *FIRMWARE_VERSION = "1.1.0";
+const char *OTA_VERSION_URL = "https://raw.githubusercontent.com/frambudi75/"
+                              "suhu-an-humidity-v2/main/firmware/version.txt";
+const char *OTA_BIN_URL = "https://github.com/frambudi75/suhu-an-humidity-v2/"
+                          "releases/latest/download/firmware.bin";
 
 const char *GATEWAY_ID = "esp32-gateway-01";
 const char *DEVICE_ID_1 = "esp32-thing-01";
@@ -107,7 +109,8 @@ void publishSensor(DHT &sensor, const String &topic, float tOffset,
     return;
   }
 
-  if (temperature < -40.0 || temperature > 80.0 || humidity < 0.0 || humidity > 100.0) {
+  if (temperature < -40.0 || temperature > 80.0 || humidity < 0.0 ||
+      humidity > 100.0) {
     Serial.print(label);
     Serial.println(": pembacaan mentah di luar rentang valid");
     return;
@@ -116,7 +119,8 @@ void publishSensor(DHT &sensor, const String &topic, float tOffset,
   temperature += tOffset;
   humidity += hOffset;
 
-  if (temperature < -40.0 || temperature > 80.0 || humidity < 0.0 || humidity > 100.0) {
+  if (temperature < -40.0 || temperature > 80.0 || humidity < 0.0 ||
+      humidity > 100.0) {
     Serial.print(label);
     Serial.println(": hasil kalibrasi di luar rentang valid");
     return;
@@ -127,7 +131,8 @@ void publishSensor(DHT &sensor, const String &topic, float tOffset,
 
   char payload[180];
   snprintf(payload, sizeof(payload),
-           "{\"gateway_id\":\"%s\",\"temperature\":%.2f,\"humidity\":%.2f,\"timestamp\":%ld,"
+           "{\"gateway_id\":\"%s\",\"temperature\":%.2f,\"humidity\":%.2f,"
+           "\"timestamp\":%ld,"
            "\"sequence\":%lu}",
            GATEWAY_ID, temperature, humidity, nowEpoch, seq);
 
@@ -141,28 +146,44 @@ void publishSensor(DHT &sensor, const String &topic, float tOffset,
   }
 }
 
+bool isNewerVersion(const String &latest, const String &current) {
+  int lMaj = 0, lMin = 0, lPat = 0;
+  int cMaj = 0, cMin = 0, cPat = 0;
+  sscanf(latest.c_str(), "%d.%d.%d", &lMaj, &lMin, &lPat);
+  sscanf(current.c_str(), "%d.%d.%d", &cMaj, &cMin, &cPat);
+  if (lMaj != cMaj)
+    return lMaj > cMaj;
+  if (lMin != cMin)
+    return lMin > cMin;
+  return lPat > cPat;
+}
+
 void checkOTA() {
-  if (WiFi.status() != WL_CONNECTED) return;
+  if (WiFi.status() != WL_CONNECTED)
+    return;
 
   Serial.println("[OTA] Mengecek versi firmware terbaru...");
   WiFiClientSecure client;
   client.setInsecure();
 
   HTTPClient http;
-  if (!http.begin(client, OTA_VERSION_URL)) return;
+  if (!http.begin(client, OTA_VERSION_URL))
+    return;
 
   int code = http.GET();
   if (code == HTTP_CODE_OK) {
     String latestVersion = http.getString();
     latestVersion.trim();
-    if (latestVersion.length() > 0 && latestVersion != FIRMWARE_VERSION) {
-      Serial.printf("[OTA] Versi baru ditemukan: %s (sekarang: %s). Mengunduh...\n",
-                    latestVersion.c_str(), FIRMWARE_VERSION);
+    if (latestVersion.length() > 0 &&
+        isNewerVersion(latestVersion, FIRMWARE_VERSION)) {
+      Serial.printf(
+          "[OTA] Versi baru ditemukan: %s (sekarang: %s). Mengunduh...\n",
+          latestVersion.c_str(), FIRMWARE_VERSION);
       httpUpdate.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
       t_httpUpdate_return ret = httpUpdate.update(client, OTA_BIN_URL);
       if (ret == HTTP_UPDATE_FAILED) {
-        Serial.printf("[OTA] Gagal (%d): %s\n",
-                      httpUpdate.getLastError(), httpUpdate.getLastErrorString().c_str());
+        Serial.printf("[OTA] Gagal (%d): %s\n", httpUpdate.getLastError(),
+                      httpUpdate.getLastErrorString().c_str());
       }
     } else {
       Serial.println("[OTA] Firmware sudah versi terbaru.");
@@ -182,21 +203,23 @@ void setup() {
   mqtt.setBufferSize(256);
   mqtt.setKeepAlive(30);
   mqtt.setSocketTimeout(5);
+  lastOtaCheck = millis() - OTA_CHECK_MS; // Langsung cek OTA saat boot
 }
 
 void loop() {
   ensureWiFi();
-  ensureMQTT();
-  mqtt.loop();
-
-  if (!mqtt.connected())
-    return;
 
   unsigned long now = millis();
   if (now - lastOtaCheck >= OTA_CHECK_MS) {
     lastOtaCheck = now;
     checkOTA();
   }
+
+  ensureMQTT();
+  mqtt.loop();
+
+  if (!mqtt.connected())
+    return;
 
   if (now - lastSend >= SEND_INTERVAL_MS) {
     lastSend = now;
