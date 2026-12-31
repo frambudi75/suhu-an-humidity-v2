@@ -6,6 +6,7 @@ function renderLayoutStart(string $title, string $activePage, string $headerExtr
     $navItems = [
         'overview' => ['href' => '/overview.php', 'label' => 'Overview'],
         'detail'   => ['href' => '/index.php',    'label' => 'Detail Grafik'],
+        'reports'  => ['href' => '/reports.php',  'label' => 'Laporan'],
         'devices'  => ['href' => '/devices.php',  'label' => 'Kelola Perangkat'],
     ];
     ?>
@@ -62,6 +63,7 @@ function renderLayoutStart(string $title, string $activePage, string $headerExtr
                     <div class="flex md:hidden items-center gap-2 text-xs">
                         <a href="/overview.php" class="underline">Overview</a>
                         <a href="/index.php" class="underline">Detail</a>
+                        <a href="/reports.php" class="underline">Laporan</a>
                         <a href="/devices.php" class="underline">Perangkat</a>
                     </div>
                     <button id="themeToggle" type="button" class="px-3 py-1.5 text-xs font-mono border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800">

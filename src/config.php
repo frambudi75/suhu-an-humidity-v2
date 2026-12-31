@@ -17,4 +17,5 @@ return [
         'org'    => getenv('INFLUX_ORG') ?: 'suhu_org',
         'bucket' => getenv('INFLUX_BUCKET') ?: 'sensor_data',
     ],
+    'api_key' => getenv('API_KEY') ?: 'suhu-api-key-2026',
 ];
